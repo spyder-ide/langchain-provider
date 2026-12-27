@@ -10,7 +10,8 @@ import logging
 
 # Third party imports
 from langchain_community.chat_models import ChatOpenAI
-from langchain_core.output_parsers import JsonOutputParser
+from langchain_core.exceptions import OutputParserException
+from langchain_core.output_parsers import PydanticOutputParser
 from langchain_core.prompts import (
     ChatPromptTemplate,
     SystemMessagePromptTemplate,
@@ -83,8 +84,9 @@ class LangchainClient(QObject):
             chat_prompt = ChatPromptTemplate.from_messages(
                 [system_message_prompt, code_message_prompt]
             )
-            chain = chat_prompt | llm | JsonOutputParser(pydantic_object=Suggestions)
-            self.chain = chain
+            self.chain = (
+                chat_prompt | llm | PydanticOutputParser(pydantic_object=Suggestions)
+            )
             self.sig_client_started.emit()
         except ValueError as e:
             logger.debug(e)
@@ -118,11 +120,11 @@ class LangchainClient(QObject):
             self.sig_status_response_ready[str].emit(langchain_status)
 
     def request_completions(self, params):
-        response = self.chain.invoke(params)
-        if not isinstance(response, dict) or "suggestions" not in response:
-            response = {"suggestions": []}
+        try:
+            return self.chain.invoke(params).model_dump()
+        except OutputParserException:
             self.sig_client_error.emit("No suggestions available")
-        return response
+            return {"suggestions": []}
 
     def handle_completion_text(self, msg, completion):
         codeeditor = msg["response_instance"]
